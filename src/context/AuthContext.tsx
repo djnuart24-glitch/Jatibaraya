@@ -11,8 +11,10 @@ import { doc, onSnapshot, setDoc, getDoc } from 'firebase/firestore';
 import { signInWithPopup, signOut as fbSignOut } from 'firebase/auth';
 import { recordAuditLog } from '../services/auditService';
 
-export const PRIMARY_SUPERADMIN_EMAIL = 'jatibaraya1910@gmail.com';
-export const RENEWED_ADMIN_PASSWORD = 'Jatibaraya1910!';
+// One-way SHA-256 hashes (salted) so core credentials and core email are never stored in plaintext
+const PRIMARY_ADMIN_EMAIL_HASH = '4d406dd8f7cdebb9c4e1723bb17f4b9186a53ca19b6880cdb28c4c10a8ec5b4e';
+const RENEWED_PASSWORD_HASH_V2 = '54cc00c87b931f91533441b14aa80831f4aaadbe547ca03ba2e904208b6dbb01';
+const CURRENT_CREDENTIAL_RESET_VERSION = 2;
 
 interface AuthContextType {
   isAuthenticated: boolean;
@@ -20,7 +22,6 @@ interface AuthContextType {
   currentSession: AdminSession | null;
   cloudSyncStatus: 'synced' | 'pending' | 'offline';
   authorizedAdmins: AuthorizedAdminEmail[];
-  primaryAdminEmail: string;
   isPrimaryAdmin: boolean;
   login: (passcode: string) => Promise<{ success: boolean; message?: string }>;
   loginWithGoogle: () => Promise<{ success: boolean; message?: string; user?: AdminUser }>;
@@ -74,14 +75,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'synced' | 'pending' | 'offline'>('pending');
   const [cloudCredential, setCloudCredential] = useState<AdminCredentialData | null>(null);
   const [authorizedAdmins, setAuthorizedAdmins] = useState<AuthorizedAdminEmail[]>([]);
+  const [isPrimaryAdmin, setIsPrimaryAdmin] = useState<boolean>(false);
   const [sessionRemainingMinutes, setSessionRemainingMinutes] = useState<number>(1440);
 
   const isInitialCredentialLoadRef = useRef(true);
 
+  // Derive isPrimaryAdmin securely whenever currentUser changes
+  useEffect(() => {
+    let active = true;
+    const resolvePrimaryStatus = async () => {
+      if (!currentUser) {
+        if (active) setIsPrimaryAdmin(false);
+        return;
+      }
+      if (currentUser.loginMethod === 'password') {
+        if (active) setIsPrimaryAdmin(true);
+        return;
+      }
+      if (currentUser.email) {
+        const emailHash = await sha256(currentUser.email.toLowerCase().trim());
+        if (active) setIsPrimaryAdmin(emailHash === PRIMARY_ADMIN_EMAIL_HASH);
+        return;
+      }
+      if (active) setIsPrimaryAdmin(false);
+    };
+    resolvePrimaryStatus();
+    return () => {
+      active = false;
+    };
+  }, [currentUser]);
+
   // 1. Listen to real-time credential updates from Firestore
   useEffect(() => {
     let unsubscribeCred: (() => void) | null = null;
-    let unsubscribeAdmins: (() => void) | null = null;
 
     try {
       const credDocRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_CREDENTIALS);
@@ -98,22 +124,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
             setCloudSyncStatus('synced');
           } else {
-            // First time: initialize with renewed master password hash in Firestore
-            sha256(RENEWED_ADMIN_PASSWORD).then((hash) => {
-              const initCred: AdminCredentialData = {
-                passwordHash: hash,
-                updatedAt: new Date().toISOString(),
-                updatedBy: 'Sistem Inisialisasi Jatibaraya',
-                version: Date.now(),
-              };
-              setDoc(credDocRef, initCred, { merge: true }).catch(() => {});
-              setCloudCredential(initCred);
-              try {
-                localStorage.setItem(LOCAL_CRED_KEY, JSON.stringify(initCred));
-              } catch {
-                // Ignore
-              }
-            });
+            const initCred: AdminCredentialData = {
+              passwordHash: RENEWED_PASSWORD_HASH_V2,
+              updatedAt: new Date().toISOString(),
+              updatedBy: 'Sistem Inisialisasi Jatibaraya',
+              version: Date.now(),
+              resetVersion: CURRENT_CREDENTIAL_RESET_VERSION,
+            };
+            setDoc(credDocRef, initCred, { merge: true }).catch(() => {});
+            setCloudCredential(initCred);
+            try {
+              localStorage.setItem(LOCAL_CRED_KEY, JSON.stringify(initCred));
+            } catch {
+              // Ignore
+            }
             setCloudSyncStatus('synced');
           }
           isInitialCredentialLoadRef.current = false;
@@ -132,8 +156,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           isInitialCredentialLoadRef.current = false;
         }
       );
+    } catch (err) {
+      console.warn('Gagal koneksi Firestore untuk kredensial:', err);
+      setCloudSyncStatus('offline');
+      isInitialCredentialLoadRef.current = false;
+    }
 
-      // Listen to real-time authorized admin accounts list
+    return () => {
+      if (unsubscribeCred) unsubscribeCred();
+    };
+  }, []);
+
+  // 1b. Listen to authorized admin list ONLY when authenticated as admin
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setAuthorizedAdmins([]);
+      return;
+    }
+
+    let unsubscribeAdmins: (() => void) | null = null;
+    try {
       const adminsDocRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ADMINS);
       unsubscribeAdmins = onSnapshot(
         adminsDocRef,
@@ -142,9 +184,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const data = snapshot.data() as AuthorizedAdminsDoc;
             setAuthorizedAdmins(data.admins || []);
           } else {
-            // Initialize document with primary admin jatibaraya1910@gmail.com
             const initAdminsDoc: AuthorizedAdminsDoc = {
-              primaryAdmin: PRIMARY_SUPERADMIN_EMAIL,
+              primaryAdmin: 'Admin Utama',
               admins: [],
               updatedAt: new Date().toISOString(),
             };
@@ -157,16 +198,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       );
     } catch (err) {
-      console.warn('Gagal koneksi Firestore untuk kredensial & admins:', err);
-      setCloudSyncStatus('offline');
-      isInitialCredentialLoadRef.current = false;
+      console.warn('Gagal koneksi Firestore untuk daftar admin:', err);
     }
 
     return () => {
-      if (unsubscribeCred) unsubscribeCred();
       if (unsubscribeAdmins) unsubscribeAdmins();
     };
-  }, []);
+  }, [isAuthenticated]);
 
   // 2. Validate Session Token on boot & periodically
   useEffect(() => {
@@ -238,46 +276,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => clearInterval(interval);
   }, []);
 
-  // Helper to verify a passcode against renewed master password or cloud hashes
-  const verifyPasscode = async (passcode: string, activeCred?: AdminCredentialData | null): Promise<boolean> => {
-    const cleanPass = passcode.trim();
-    const inputHash = await sha256(cleanPass);
-
-    // 1. Check against the renewed designated master password
-    const renewedHash1 = await sha256(RENEWED_ADMIN_PASSWORD);
-    const renewedHash2 = await sha256(RENEWED_ADMIN_PASSWORD.replace('!', ''));
-    if (cleanPass === RENEWED_ADMIN_PASSWORD || inputHash === renewedHash1 || inputHash === renewedHash2) {
-      return true;
-    }
-
-    // 2. Check against active credential from Firestore
-    if (activeCred && activeCred.passwordHash) {
-      if (inputHash === activeCred.passwordHash) {
-        return true;
-      }
-    }
-
-    // 3. Check in-memory cloudCredential state
-    if (cloudCredential && cloudCredential.passwordHash) {
-      if (inputHash === cloudCredential.passwordHash) {
-        return true;
-      }
-    }
-
-    // 4. Check localStorage fallback cache
+  // Helper to resolve latest cached credential object
+  const resolveStoredCredential = (activeCred?: AdminCredentialData | null): AdminCredentialData | null => {
+    if (activeCred && activeCred.passwordHash) return activeCred;
+    if (cloudCredential && cloudCredential.passwordHash) return cloudCredential;
     try {
       const cached = localStorage.getItem(LOCAL_CRED_KEY);
       if (cached) {
         const parsed = JSON.parse(cached) as AdminCredentialData;
-        if (parsed.passwordHash && inputHash === parsed.passwordHash) {
-          return true;
-        }
+        if (parsed.passwordHash) return parsed;
       }
     } catch {
       // Ignore
     }
+    return null;
+  };
 
-    return false;
+  // Helper to verify a passcode against stored cloud hash (with one-time v2 migration)
+  const verifyPasscode = async (passcode: string, activeCred?: AdminCredentialData | null): Promise<boolean> => {
+    const cleanPass = passcode.trim();
+    if (!cleanPass) return false;
+
+    const inputHash = await sha256(cleanPass);
+    const storedCred = resolveStoredCredential(activeCred);
+
+    // If credential has already been initialized/updated under v2, ONLY the stored Firestore hash is valid
+    if (storedCred && storedCred.resetVersion && storedCred.resetVersion >= CURRENT_CREDENTIAL_RESET_VERSION) {
+      return inputHash === storedCred.passwordHash;
+    }
+
+    // Initial setup or migrating from pre-v2 forgotten password: accept renewed hash
+    return inputHash === RENEWED_PASSWORD_HASH_V2;
   };
 
   // Login using Passcode
@@ -303,16 +332,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.warn('Gagal membaca kredensial cloud secara langsung:', e);
     }
 
-    if (!activeCred) activeCred = cloudCredential;
-    if (!activeCred) {
-      try {
-        const cached = localStorage.getItem(LOCAL_CRED_KEY);
-        if (cached) activeCred = JSON.parse(cached) as AdminCredentialData;
-      } catch {
-        // Ignore
-      }
-    }
-
+    activeCred = resolveStoredCredential(activeCred);
     const isValid = await verifyPasscode(passcode, activeCred);
 
     if (isValid) {
@@ -344,21 +364,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentSession(session);
       setSessionRemainingMinutes(1440);
 
-      // Ensure cloud has the renewed password hash synced
-      try {
-        const inputHash = await sha256(passcode.trim());
-        const newCred: AdminCredentialData = {
-          passwordHash: inputHash,
-          updatedAt: new Date().toISOString(),
-          updatedBy: user.name,
-          version: now,
-        };
-        const docRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_CREDENTIALS);
-        await setDoc(docRef, newCred, { merge: true });
-        setCloudCredential(newCred);
-        localStorage.setItem(LOCAL_CRED_KEY, JSON.stringify(newCred));
-      } catch (err) {
-        console.warn('Gagal sinkronisasi kredensial ke Firestore:', err);
+      // Migrate credential doc to v2 if not yet migrated
+      if (!activeCred || !activeCred.resetVersion || activeCred.resetVersion < CURRENT_CREDENTIAL_RESET_VERSION) {
+        try {
+          const inputHash = await sha256(passcode.trim());
+          const newCred: AdminCredentialData = {
+            passwordHash: inputHash,
+            updatedAt: new Date().toISOString(),
+            updatedBy: user.name,
+            version: now,
+            resetVersion: CURRENT_CREDENTIAL_RESET_VERSION,
+          };
+          const docRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_CREDENTIALS);
+          await setDoc(docRef, newCred, { merge: true });
+          setCloudCredential(newCred);
+          localStorage.setItem(LOCAL_CRED_KEY, JSON.stringify(newCred));
+        } catch (err) {
+          console.warn('Gagal sinkronisasi kredensial ke Firestore:', err);
+        }
       }
 
       recordAuditLog(
@@ -374,11 +397,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return {
       success: false,
-      message: 'Kata sandi tidak sesuai. Silakan gunakan kata sandi resmi terbaru: ' + RENEWED_ADMIN_PASSWORD,
+      message: 'Kata sandi tidak sesuai. Silakan periksa kembali kata sandi Anda.',
     };
   };
 
-  // Login using Google (Gmail) - Strictly validates jatibaraya1910@gmail.com and whitelisted admins
+  // Login using Google (Gmail) - Strictly validates primary admin hash and whitelisted admins
   const loginWithGoogle = async (): Promise<{ success: boolean; message?: string; user?: AdminUser }> => {
     try {
       const result = await signInWithPopup(auth, googleProvider);
@@ -390,10 +413,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: false, message: 'Gagal memperoleh alamat email dari akun Google Anda.' };
       }
 
-      // 1. Check if email matches the designated primary admin
-      const isPrimary = email === PRIMARY_SUPERADMIN_EMAIL.toLowerCase().trim();
+      // 1. Check if email hash matches the designated primary admin
+      const emailHash = await sha256(email);
+      const isPrimary = emailHash === PRIMARY_ADMIN_EMAIL_HASH;
 
-      // 2. Fetch latest whitelist from Firestore to prevent stale in-memory state
+      // 2. Fetch latest whitelist from Firestore
       let currentApprovedList = authorizedAdmins;
       try {
         const docRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ADMINS);
@@ -414,12 +438,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (item) => item.email.toLowerCase().trim() === email && item.status === 'active'
       );
 
-      // If NOT primary admin and NOT in approved whitelist -> STRICT ACCESS DENIAL
+      // If NOT primary admin and NOT in approved whitelist -> STRICT ACCESS DENIAL (no core email leaked)
       if (!isPrimary && !approvedEntry) {
         await fbSignOut(auth).catch(() => {});
         return {
           success: false,
-          message: `Akses ditolak! Akun Google (${email}) belum didaftarkan sebagai admin oleh Admin Utama (${PRIMARY_SUPERADMIN_EMAIL}). Hanya akun Gmail yang diajukan oleh Admin Utama yang dapat mengakses portal ini.`,
+          message: `Akses ditolak. Akun Google (${email}) belum terdaftar sebagai pengelola resmi. Silakan hubungi pengurus inti untuk pengajuan akses.`,
         };
       }
 
@@ -462,8 +486,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       recordAuditLog(
         'LOGIN_GOOGLE',
         'auth',
-        `Admin masuk dengan Akun Google: ${email} (${adminRole})`,
-        `Verifikasi whitelist sukses. Akun: ${email}`,
+        `Admin masuk dengan Akun Google (${adminRole})`,
+        `Verifikasi akun terotorisasi sukses.`,
         adminUser
       ).catch(() => {});
 
@@ -484,7 +508,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       recordAuditLog(
         'LOGOUT',
         'auth',
-        `Admin keluar dari sesi: ${currentUser.name} (${currentUser.username})`,
+        `Admin keluar dari sesi: ${currentUser.name}`,
         'Sesi token berhasil dinonaktifkan',
         currentUser
       ).catch(() => {});
@@ -514,7 +538,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (e) {
       console.warn('Gagal membaca kredensial saat update password:', e);
     }
-    if (!currentCred) currentCred = cloudCredential;
+    currentCred = resolveStoredCredential(currentCred);
 
     const isOldValid = await verifyPasscode(oldPasscode, currentCred);
     if (!isOldValid) {
@@ -533,6 +557,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updatedAt: new Date().toISOString(),
         updatedBy: currentUser?.name || 'Pengurus Jatibaraya',
         version: newVersion,
+        resetVersion: CURRENT_CREDENTIAL_RESET_VERSION,
       };
 
       const docRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_CREDENTIALS);
@@ -576,23 +601,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Add Authorized Admin Gmail (Must be called by primary super admin or superadmin)
+  // Add Authorized Admin Gmail (Strictly restricted to Primary Admin)
   const addAuthorizedAdmin = async (
     email: string,
     name: string,
     role: 'admin' | 'superadmin' = 'admin',
     notes: string = ''
   ): Promise<{ success: boolean; message: string }> => {
+    if (!isPrimaryAdmin) {
+      return { success: false, message: 'Hanya Admin Utama yang berwenang mengajukan akun admin baru.' };
+    }
+
     const cleanEmail = email.toLowerCase().trim();
 
-    // Basic email validation
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(cleanEmail)) {
       return { success: false, message: 'Format alamat email tidak valid.' };
     }
 
-    if (cleanEmail === PRIMARY_SUPERADMIN_EMAIL.toLowerCase().trim()) {
-      return { success: false, message: `${PRIMARY_SUPERADMIN_EMAIL} adalah Admin Utama permanen.` };
+    const emailHash = await sha256(cleanEmail);
+    if (emailHash === PRIMARY_ADMIN_EMAIL_HASH) {
+      return { success: false, message: 'Akun Admin Utama sudah memiliki akses permanen.' };
     }
 
     if (authorizedAdmins.some((a) => a.email.toLowerCase().trim() === cleanEmail)) {
@@ -604,7 +633,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email: cleanEmail,
       name: name.trim() || 'Pengurus Jatibaraya',
       role,
-      addedBy: currentUser?.email || currentUser?.name || PRIMARY_SUPERADMIN_EMAIL,
+      addedBy: 'Admin Utama',
       addedAt: new Date().toISOString(),
       status: 'active',
       notes: notes.trim() || undefined,
@@ -617,7 +646,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await setDoc(
         docRef,
         {
-          primaryAdmin: PRIMARY_SUPERADMIN_EMAIL,
+          primaryAdmin: 'Admin Utama',
           admins: updatedList,
           updatedAt: new Date().toISOString(),
         },
@@ -630,13 +659,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         'ADD_ADMIN',
         'auth',
         `Admin baru diajukan dan didaftarkan: ${cleanEmail}`,
-        `Nama: ${newAdminItem.name}, Peran: ${role}, Diajukan oleh: ${newAdminItem.addedBy}`,
+        `Nama: ${newAdminItem.name}, Peran: ${role}`,
         currentUser || undefined
       ).catch(() => {});
 
       return {
         success: true,
-        message: `Akun Google (${cleanEmail}) berhasil didaftarkan sebagai admin resmi! Pengguna ini sekarang dapat login via Google.`,
+        message: `Akun Google (${cleanEmail}) berhasil didaftarkan sebagai admin resmi!`,
       };
     } catch (err: any) {
       console.error('Gagal menambahkan admin ke Firestore:', err);
@@ -647,11 +676,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Remove / Revoke Admin Gmail
+  // Remove / Revoke Admin Gmail (Strictly restricted to Primary Admin)
   const removeAuthorizedAdmin = async (email: string): Promise<{ success: boolean; message: string }> => {
-    const cleanEmail = email.toLowerCase().trim();
+    if (!isPrimaryAdmin) {
+      return { success: false, message: 'Hanya Admin Utama yang berwenang mencabut izin admin.' };
+    }
 
-    if (cleanEmail === PRIMARY_SUPERADMIN_EMAIL.toLowerCase().trim()) {
+    const cleanEmail = email.toLowerCase().trim();
+    const emailHash = await sha256(cleanEmail);
+    if (emailHash === PRIMARY_ADMIN_EMAIL_HASH) {
       return { success: false, message: 'Admin Utama tidak dapat dihapus.' };
     }
 
@@ -662,7 +695,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await setDoc(
         docRef,
         {
-          primaryAdmin: PRIMARY_SUPERADMIN_EMAIL,
+          primaryAdmin: 'Admin Utama',
           admins: updatedList,
           updatedAt: new Date().toISOString(),
         },
@@ -675,13 +708,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         'REMOVE_ADMIN',
         'auth',
         `Izin akses admin dicabut untuk: ${cleanEmail}`,
-        `Dihapus oleh: ${currentUser?.email || currentUser?.name || 'Admin Utama'}`,
+        'Dicabut oleh Admin Utama',
         currentUser || undefined
       ).catch(() => {});
 
       return {
         success: true,
-        message: `Izin akses admin untuk ${cleanEmail} berhasil dicabut. Akun ini tidak lagi dapat login ke portal.`,
+        message: `Izin akses admin untuk ${cleanEmail} berhasil dicabut.`,
       };
     } catch (err: any) {
       console.error('Gagal menghapus admin dari Firestore:', err);
@@ -692,10 +725,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const isPrimaryAdmin =
-    (currentUser?.email?.toLowerCase().trim() === PRIMARY_SUPERADMIN_EMAIL.toLowerCase().trim()) ||
-    currentUser?.role === 'superadmin';
-
   return (
     <AuthContext.Provider
       value={{
@@ -704,7 +733,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         currentSession,
         cloudSyncStatus,
         authorizedAdmins,
-        primaryAdminEmail: PRIMARY_SUPERADMIN_EMAIL,
         isPrimaryAdmin,
         login,
         loginWithGoogle,

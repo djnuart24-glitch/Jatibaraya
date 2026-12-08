@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAuth, PRIMARY_SUPERADMIN_EMAIL, RENEWED_ADMIN_PASSWORD } from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 import {
   ShieldCheck,
   UserPlus,
@@ -9,10 +9,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Shield,
-  KeyRound,
-  Info,
-  Clock,
-  Sparkles,
+  Lock,
 } from 'lucide-react';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 
@@ -73,6 +70,11 @@ export const AdminUsersView: React.FC = () => {
     }
   };
 
+  const primaryDisplayLabel =
+    currentUser?.loginMethod === 'google' && isPrimaryAdmin && currentUser?.email
+      ? currentUser.email
+      : 'Akun Email Utama (Terlindung)';
+
   return (
     <div className="space-y-8 max-w-5xl mx-auto pb-12">
       {/* Top Banner Header */}
@@ -86,9 +88,7 @@ export const AdminUsersView: React.FC = () => {
             Manajemen Akses Akun Admin
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-            Hanya akun Google/Gmail yang diajukan oleh Admin Utama{' '}
-            <strong className="text-amber-300 font-mono">({PRIMARY_SUPERADMIN_EMAIL})</strong> yang
-            diizinkan masuk ke portal admin Jatibaraya.
+            Hanya akun Google/Gmail yang diajukan dan disetujui oleh Admin Utama yang diizinkan masuk ke portal admin Jatibaraya.
           </p>
         </div>
       </div>
@@ -135,11 +135,11 @@ export const AdminUsersView: React.FC = () => {
         <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-white border border-slate-300 flex items-center justify-center text-slate-700 font-bold font-mono">
-              @
+              <Lock className="w-4 h-4 text-emerald-700" />
             </div>
             <div>
               <p className="text-sm font-bold text-slate-900 font-mono">
-                {PRIMARY_SUPERADMIN_EMAIL}
+                {primaryDisplayLabel}
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
                 Akun Google resmi organisasi pengelola website Jatibaraya
@@ -153,115 +153,111 @@ export const AdminUsersView: React.FC = () => {
             </span>
           </div>
         </div>
-
-        {/* Current Renewed Password Info */}
-        <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80 flex items-start gap-3 text-xs text-amber-900">
-          <KeyRound className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <p className="font-bold">
-              Kata Sandi Pengurus Terbaru: <span className="font-mono text-sm px-2 py-0.5 rounded bg-white border border-amber-300 text-slate-900 select-all">{RENEWED_ADMIN_PASSWORD}</span>
-            </p>
-            <p className="text-amber-800 text-[11px]">
-              Sandi ini telah diperbarui secara otomatis dan disinkronkan ke cloud database untuk mengatasi masalah lupa kata sandi.
-            </p>
-          </div>
-        </div>
       </div>
 
-      {/* 2. Form Ajukan Admin Baru */}
-      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-xs space-y-6">
-        <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-          <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-700">
-            <UserPlus className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-serif font-bold text-slate-900">
-              Ajukan / Daftarkan Akun Gmail Admin Baru
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Masukkan alamat email Google (Gmail) pengurus yang ingin diberikan hak login admin.
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={handleAddAdmin} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 block flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-emerald-700" />
-                <span>Alamat Akun Gmail *</span>
-              </label>
-              <input
-                type="email"
-                required
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
-                placeholder="contoh: nama.pengurus@gmail.com"
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-              />
-              <span className="text-[10px] text-slate-400">
-                Harus berupa email Google yang aktif digunakan oleh pengurus.
-              </span>
+      {/* 2. Form Ajukan Admin Baru (Hanya untuk Admin Utama) */}
+      {isPrimaryAdmin ? (
+        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-xs space-y-6">
+          <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-700">
+              <UserPlus className="w-5 h-5" />
             </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 block flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-emerald-700" />
-                <span>Nama Pengurus / Jabatan *</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="contoh: Ust. Ahmad / Bidang Publikasi"
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-              />
+            <div>
+              <h2 className="text-base font-serif font-bold text-slate-900">
+                Ajukan / Daftarkan Akun Gmail Admin Baru
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Masukkan alamat email Google (Gmail) pengurus yang ingin diberikan hak login admin.
+              </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 block flex items-center gap-1.5">
-                <Shield className="w-3.5 h-3.5 text-emerald-700" />
-                <span>Tingkat Hak Akses</span>
-              </label>
-              <select
-                value={newRole}
-                onChange={(e) => setNewRole(e.target.value as 'admin' | 'superadmin')}
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden bg-white"
+          <form onSubmit={handleAddAdmin} className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 block flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>Alamat Akun Gmail *</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="contoh: nama.pengurus@gmail.com"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                />
+                <span className="text-[10px] text-slate-400">
+                  Harus berupa email Google yang aktif digunakan oleh pengurus.
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 block flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>Nama Pengurus / Jabatan *</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="contoh: Ust. Ahmad / Bidang Publikasi"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 block flex items-center gap-1.5">
+                  <Shield className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>Tingkat Hak Akses</span>
+                </label>
+                <select
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value as 'admin' | 'superadmin')}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden bg-white"
+                >
+                  <option value="admin">Admin Standar (Kelola Berita, Artikel, Program, dll)</option>
+                  <option value="superadmin">Super Admin (Akses Penuh Pengelolaan)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 block">
+                  Catatan / Keterangan (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={newNotes}
+                  onChange={(e) => setNewNotes(e.target.value)}
+                  placeholder="cth: Pengurus Cabang Garut masa khidmah 2026"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                />
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end">
+              <button
+                type="submit"
+                disabled={loading}
+                className="px-6 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold shadow-xs flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
               >
-                <option value="admin">Admin Standar (Kelola Berita, Artikel, Program, dll)</option>
-                <option value="superadmin">Super Admin (Akses Penuh Pengelolaan)</option>
-              </select>
+                <UserPlus className="w-4 h-4 text-amber-300" />
+                <span>{loading ? 'Mendaftarkan...' : 'Daftarkan Akun Gmail Admin'}</span>
+              </button>
             </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 block">
-                Catatan / Keterangan (Opsional)
-              </label>
-              <input
-                type="text"
-                value={newNotes}
-                onChange={(e) => setNewNotes(e.target.value)}
-                placeholder="cth: Pengurus Cabang Garut masa khidmah 2026"
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-              />
-            </div>
-          </div>
-
-          <div className="pt-2 flex justify-end">
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-6 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold shadow-xs flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
-            >
-              <UserPlus className="w-4 h-4 text-amber-300" />
-              <span>{loading ? 'Mendaftarkan...' : 'Daftarkan Akun Gmail Admin'}</span>
-            </button>
-          </div>
-        </form>
-      </div>
+          </form>
+        </div>
+      ) : (
+        <div className="bg-amber-50 rounded-3xl p-6 border border-amber-200 text-xs text-amber-900 flex items-center gap-3">
+          <Lock className="w-5 h-5 text-amber-700 flex-shrink-0" />
+          <span>
+            Hanya Admin Utama yang berwenang menambahkan atau mencabut hak akses akun Gmail admin lain.
+          </span>
+        </div>
+      )}
 
       {/* 3. Daftar Admin yang Diajukan & Diizinkan */}
       <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-xs space-y-4">
@@ -271,7 +267,7 @@ export const AdminUsersView: React.FC = () => {
               Daftar Akun Gmail Admin yang Telah Diajukan ({authorizedAdmins.length})
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Akun-akun di bawah ini memiliki izin sah untuk masuk melalui tombol "Masuk dengan Google".
+              Akun-akun di bawah ini memiliki izin sah untuk masuk melalui tombol &ldquo;Masuk dengan Akun Google&rdquo;.
             </p>
           </div>
           <span className="text-xs font-mono text-emerald-800 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200 self-start sm:self-auto">
@@ -286,7 +282,7 @@ export const AdminUsersView: React.FC = () => {
               Belum Ada Admin Tambahan yang Diajukan
             </p>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Saat ini hanya Admin Utama ({PRIMARY_SUPERADMIN_EMAIL}) yang dapat masuk. Gunakan form di atas untuk mendaftarkan akun Gmail pengurus lainnya.
+              Saat ini hanya Admin Utama yang dapat masuk. Gunakan form di atas untuk mendaftarkan akun Gmail pengurus lainnya.
             </p>
           </div>
         ) : (
@@ -317,23 +313,25 @@ export const AdminUsersView: React.FC = () => {
                       {admin.name} {admin.notes && <span className="text-slate-400 font-normal">({admin.notes})</span>}
                     </p>
                     <div className="flex items-center gap-3 text-[11px] text-slate-400 mt-1">
-                      <span>Diajukan oleh: <strong>{admin.addedBy}</strong></span>
+                      <span>Diajukan oleh: <strong>{admin.addedBy?.includes('@') ? 'Admin Utama' : admin.addedBy}</strong></span>
                       <span>•</span>
                       <span>{new Date(admin.addedAt).toLocaleDateString('id-ID', { dateStyle: 'medium' })}</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 self-end sm:self-center">
-                  <button
-                    onClick={() => setEmailToDelete(admin.email)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors flex items-center gap-1.5 cursor-pointer"
-                    title="Cabut Izin Akses Admin"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Cabut Akses</span>
-                  </button>
-                </div>
+                {isPrimaryAdmin && (
+                  <div className="flex items-center gap-2 self-end sm:self-center">
+                    <button
+                      onClick={() => setEmailToDelete(admin.email)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+                      title="Cabut Izin Akses Admin"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Cabut Akses</span>
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

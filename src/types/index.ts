@@ -158,14 +158,14 @@ export interface AuthorizedAdminEmail {
   email: string;
   name: string;
   role: 'superadmin' | 'admin';
-  addedBy: string; // email of the person who added this admin (e.g. jatibaraya1910@gmail.com)
+  addedBy: string; // label or identifier of the primary admin who approved this entry
   addedAt: string; // ISO date string
   status: 'active' | 'suspended';
   notes?: string;
 }
 
 export interface AuthorizedAdminsDoc {
-  primaryAdmin: string; // 'jatibaraya1910@gmail.com'
+  primaryAdmin: string;
   admins: AuthorizedAdminEmail[];
   updatedAt: string;
 }
@@ -212,6 +212,7 @@ export interface AdminCredentialData {
   updatedAt: string;
   updatedBy?: string;
   version: number;
+  resetVersion?: number;
 }
 
 export interface JatibarayaDatabase {

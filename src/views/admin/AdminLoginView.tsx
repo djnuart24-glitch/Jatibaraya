@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { useAuth, PRIMARY_SUPERADMIN_EMAIL, RENEWED_ADMIN_PASSWORD } from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 import { JatibarayaLogo } from '../../components/common/JatibarayaLogo';
-import { Lock, ArrowLeft, KeyRound, AlertCircle, ShieldCheck, Mail, Info } from 'lucide-react';
+import { Lock, ArrowLeft, KeyRound, AlertCircle } from 'lucide-react';
 
 interface AdminLoginViewProps {
   onBackToPublic: () => void;
@@ -13,7 +13,6 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({ onBackToPublic }
   const [errorMessage, setErrorMessage] = useState('');
   const [loadingPasscode, setLoadingPasscode] = useState(false);
   const [loadingGoogle, setLoadingGoogle] = useState(false);
-  const [showPasswordHint, setShowPasswordHint] = useState(false);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,21 +68,7 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({ onBackToPublic }
               Portal Admin Jatibaraya
             </h1>
             <p className="text-xs text-emerald-300/80 mt-1">
-              Jam'iyyah Thullabi Bandung Garut Sumedang Raya
-            </p>
-          </div>
-        </div>
-
-        {/* Security Policy Badge */}
-        <div className="p-3 rounded-2xl bg-emerald-950/70 border border-emerald-700/50 flex items-start gap-2.5 text-[11px] text-emerald-200 leading-relaxed">
-          <ShieldCheck className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold text-amber-300">
-              Otoritas Admin Terverifikasi
-            </p>
-            <p className="text-slate-300 mt-0.5">
-              Admin Utama: <strong className="text-white font-mono">{PRIMARY_SUPERADMIN_EMAIL}</strong>.
-              Akses Gmail dibatasi ketat hanya untuk akun yang diajukan oleh Admin Utama.
+              Jam&apos;iyyah Thullabi Bandung Garut Sumedang Raya
             </p>
           </div>
         </div>
@@ -129,7 +114,7 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({ onBackToPublic }
             </span>
           </button>
           <p className="text-[11px] text-center text-slate-400">
-            Hanya akun Gmail yang telah terdaftar/diajukan yang dapat masuk.
+            Hanya akun Gmail resmi yang telah didaftarkan oleh pengurus inti yang dapat mengakses portal ini.
           </p>
         </div>
 
@@ -145,28 +130,9 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({ onBackToPublic }
         {/* SECONDARY METHOD: Passcode Form */}
         <form onSubmit={handlePasswordSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-300 block">
-                Kata Sandi Pengurus
-              </label>
-              <button
-                type="button"
-                onClick={() => setShowPasswordHint(!showPasswordHint)}
-                className="text-[11px] text-amber-300 hover:text-amber-200 underline cursor-pointer flex items-center gap-1"
-              >
-                <Info className="w-3 h-3" />
-                <span>Sandi Baru</span>
-              </button>
-            </div>
-
-            {showPasswordHint && (
-              <div className="p-2.5 rounded-xl bg-amber-950/60 border border-amber-600/50 text-amber-200 text-xs">
-                Sandi resmi yang telah diperbarui:{' '}
-                <strong className="font-mono text-white selection:bg-amber-500 selection:text-black">
-                  {RENEWED_ADMIN_PASSWORD}
-                </strong>
-              </div>
-            )}
+            <label className="text-xs font-semibold text-slate-300 block">
+              Kata Sandi Pengurus
+            </label>
 
             <div className="relative">
               <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
